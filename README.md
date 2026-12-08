@@ -34,7 +34,7 @@ Why it is fast at 50k photos:
 - Guest search is one SQL query on one event's faces, plus a "query expansion" pass that finds side-profile shots.
 
 Measured locally: 50,000 photos / 150,000 faces, search **40-50 ms**; queue claims 5,000 photos in 0.6 s.
-Indexing speed on CPU is roughly 3-5 photos per second per vCPU (network-bound on Drive).
+Indexing speed on CPU is roughly 3-5 photos per second per core, so a 50k-photo folder takes about 1-2 hours on the free 4-core VM.
 
 ## Privacy (DPDP-ready)
 
@@ -44,40 +44,35 @@ Indexing speed on CPU is roughly 3-5 photos per second per vCPU (network-bound o
 - Optional event PIN. Events and all face data auto-delete on expiry (default 90 days).
 - Rate limit: 20 searches per IP per 10 minutes.
 
-## Free deployment (₹0 to start)
+## Free deployment (₹0): Oracle Cloud Always Free
 
-You need: a Supabase account, a Hugging Face account, a Vercel account, and the Google API key.
+One free ARM VM (up to 4 cores / 24 GB RAM, never sleeps) runs everything: database, API, face workers,
+website and HTTPS. Free platforms like Render or Koyeb give ~0.1 CPU and sleep, which cannot index 50k photos;
+Hugging Face Docker Spaces now need a paid plan.
 
-### 1. Database: Supabase (free)
-1. Create a project (region: Mumbai `ap-south-1`).
-2. *Project Settings → Database → Connection string*: copy the **Session pooler** URL (works on IPv4 hosts).
-   Replace `[YOUR-PASSWORD]`. Tables are created automatically on first start.
+1. Sign up at cloud.oracle.com (home region **India West (Mumbai)**). A card is asked only to verify; Always Free resources are never charged.
+2. *Compute → Instances → Create instance*:
+   - Image: **Canonical Ubuntu 24.04**. Shape: **Ampere VM.Standard.A1.Flex**, 4 OCPU, 24 GB (or 2 / 12 if that is what is offered).
+   - Networking: keep "Assign a public IPv4 address". Download the SSH private key.
+   - If you see "Out of capacity", try another availability domain or try again later.
+3. *Networking → Virtual cloud networks → your VCN → Security → Default security list → Add ingress rules*:
+   source `0.0.0.0/0`, TCP, destination ports `80,443`.
+4. Connect: `ssh -i <key-file> ubuntu@<public-ip>`, then run:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/DarshanChoudhari2022/selfiefind/main/deploy/oracle-setup.sh | bash
+   ```
+   It installs Docker, opens the firewall, asks for the Google API key, and starts everything.
+   Your site is `https://<ip-with-dashes>.sslip.io` (free HTTPS, no domain needed). Run the same command again to update.
 
-### 2. API + face worker: Hugging Face Space (free CPU, 2 vCPU / 16 GB)
-1. Create a new Space → SDK **Docker** → blank. Name it e.g. `selfiefind-api`.
-2. In the Space *Settings → Variables and secrets*, add secrets:
-   `DATABASE_URL`, `SECRET_KEY`, `GOOGLE_API_KEY`, `PUBLIC_URL` (your Vercel URL), `CORS_ORIGINS` (same Vercel URL),
-   and `WORKER_CONCURRENCY=4`.
-3. Create a HF **write** token. In GitHub repo settings add secret `HF_TOKEN` and variable `HF_SPACE=<user>/selfiefind-api`.
-   Every push to `main` now deploys `backend/` to the Space (`.github/workflows/deploy-hf-space.yml`).
-4. API URL: `https://<user>-selfiefind-api.hf.space` (check `/api/health`).
+Optional: own domain (point an A record to the IP, set `DOMAIN` and `PUBLIC_URL` in `~/selfiefind/.env`, re-run);
+Supabase instead of the local database (set `DATABASE_URL` to the Supabase **Session pooler** URL, with `@` in the password written as `%40`).
 
-Notes: free Spaces sleep after 48 h without visits (first request wakes it). A public Space shows its code;
-for a private, always-on and faster free option use an **Oracle Cloud Always Free** VM (4 ARM cores, 24 GB)
-with `docker compose` below.
-
-### 3. Website: Vercel (free)
-1. Import the GitHub repo, set **Root Directory** = `frontend`.
-2. Environment variable: `NEXT_PUBLIC_API_URL=https://<user>-selfiefind-api.hf.space`.
-3. Deploy, then put the Vercel URL into the Space's `PUBLIC_URL` and `CORS_ORIGINS`.
-
-### Self-hosted (one VPS, when you outgrow free tiers)
+### Any other VPS
 ```bash
 cp .env.example .env    # set SECRET_KEY, GOOGLE_API_KEY, PUBLIC_URL=https://your.domain, DOMAIN=your.domain
 docker compose up -d --build
 docker compose up -d --scale worker=3   # more indexing speed
 ```
-Caddy gets HTTPS certificates automatically. Postgres runs locally with pgvector.
 
 ## Local development
 ```bash

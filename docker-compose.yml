@@ -1,4 +1,4 @@
-# Self-hosted setup on one VPS (when you outgrow the free tier):
+# One-server setup (Oracle Cloud Always Free VM, or any VPS). See deploy/oracle-setup.sh
 #   cp .env.example .env && edit it, then: docker compose up -d --build
 #   Scale indexing:  docker compose up -d --scale worker=3
 services:
@@ -21,7 +21,8 @@ services:
     env_file: .env
     environment:
       ROLE: api
-      DATABASE_URL: postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind
+      # Uses Supabase if DATABASE_URL is set in .env, otherwise the local db container
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind}
       DB_POOL_SIZE: "10"
     volumes: [media:/data/media]
     depends_on: { db: { condition: service_healthy } }
@@ -32,7 +33,8 @@ services:
     env_file: .env
     environment:
       ROLE: worker
-      DATABASE_URL: postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind
+      # Uses Supabase if DATABASE_URL is set in .env, otherwise the local db container
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind}
     volumes: [media:/data/media]
     depends_on: { db: { condition: service_healthy } }
 
