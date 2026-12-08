@@ -1,0 +1,55 @@
+# Self-hosted setup on one VPS (when you outgrow the free tier):
+#   cp .env.example .env && edit it, then: docker compose up -d --build
+#   Scale indexing:  docker compose up -d --scale worker=3
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: selfiefind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-selfiefind}
+      POSTGRES_DB: selfiefind
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U selfiefind"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ROLE: api
+      DATABASE_URL: postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind
+      DB_POOL_SIZE: "10"
+    volumes: [media:/data/media]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ROLE: worker
+      DATABASE_URL: postgresql+psycopg://selfiefind:${POSTGRES_PASSWORD:-selfiefind}@db:5432/selfiefind
+    volumes: [media:/data/media]
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    build:
+      context: ./frontend
+      args: { NEXT_PUBLIC_API_URL: "" }
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:-localhost}" }
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [api, web]
+
+volumes: { dbdata: {}, media: {}, caddydata: {} }

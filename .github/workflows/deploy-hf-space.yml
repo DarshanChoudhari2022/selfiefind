@@ -1,0 +1,41 @@
+# Deploys backend/ to a Hugging Face Docker Space on every push to main.
+# Repo secrets needed: HF_TOKEN (write token).  Repo variables: HF_SPACE (e.g. yourname/selfiefind-api)
+name: Deploy API to Hugging Face
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/deploy-hf-space.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: ${{ vars.HF_SPACE != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push to Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          set -e
+          git clone "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" space
+          find space -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r backend/. space/
+          rm -rf space/tests
+          cat > space/README.md <<'MD'
+          ---
+          title: SelfieFind API
+          emoji: 📸
+          sdk: docker
+          app_port: 8000
+          pinned: true
+          ---
+          SelfieFind API + face indexing worker.
+          MD
+          sed -i 's/^          //' space/README.md
+          cd space
+          git config user.email "ci@selfiefind" && git config user.name "selfiefind-ci"
+          git add -A
+          git commit -m "Deploy ${GITHUB_SHA::7}" || echo "no changes"
+          git push
